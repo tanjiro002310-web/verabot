@@ -25,6 +25,7 @@ export function build(){
   return parsed.success ? bot.tick(parsed.data) : {actions:[]}
  })
  app.post('/v1/reply',async req=>bot.reply(req.body))
+ app.get('/',async()=>({service:'VeraBot',status:'ok',health:'/v1/healthz',metadata:'/v1/metadata'}))
  app.get('/v1/healthz',async()=>bot.health())
  app.get('/v1/metadata',async()=>({team_name:env.TEAM_NAME||'Vera',team_members:(env.TEAM_MEMBERS||'').split(',').filter(Boolean),model,approach:env.APPROACH||'Consent and urgency rules with grounded Groq drafts',contact_email:env.CONTACT_EMAIL||'',version:env.VERSION||'1.0',submitted_at:submitted}))
  app.post('/v1/teardown',async()=>bot.clear())
