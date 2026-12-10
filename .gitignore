@@ -1,0 +1,10 @@
+challenge/
+*.zip
+.env*
+!.env.example
+node_modules/
+dist/
+judge-summary.json
+judge-status.json
+judge-details.*
+__pycache__/
