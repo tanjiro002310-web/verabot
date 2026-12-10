@@ -1,0 +1,25 @@
+{
+  "name": "vera-merchant",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "test": "vitest run",
+    "audit:data": "node --import tsx tests/http-data.ts"
+  },
+  "dependencies": {
+    "fastify": "^5.3.0",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "typescript": "^5.8",
+    "vitest": "^3.2.6",
+    "tsx": "^4.19"
+  }
+}
