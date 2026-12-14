@@ -4,6 +4,17 @@ const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex')
 const iso=()=>new Date().toISOString()
 const norm=x=>String(x).trim().toLowerCase().replace(/\s+/g,' ')
 const numbers=x=>x.replace(/(\d)\s+%/g,'$1%').replace(/₹\s+/g,'₹').match(/₹?\d+(?:,\d{3})*(?:\.\d+)?%?/g)||[]
+function slotChoice(options:any[],msg:string){
+ const exact=options.findIndex((x,i)=>msg===String(i+1)||msg===norm(x.label)||msg===['first','second'][i])
+ if(exact>=0)return exact
+ const day=msg.match(/\b(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/)?.[0].slice(0,3)
+ const time=msg.match(/\b\d{1,2}(?::\d\d)?\s*[ap]m\b/)?.[0]?.replace(/\s/g,'')
+ if((!day&&!time)||/\b(not|except|can't|cannot|no|instead of|or|cancel)\b/.test(msg))return -1
+ const matches=options.map((x,i)=>({i,label:norm(x.label)})).filter(({label})=>
+   (!day||label.split(/\s+/).some(w=>w.startsWith(day)))&&
+   (!time||label.match(/\b\d{1,2}(?::\d\d)?\s*[ap]m\b/)?.[0]?.replace(/\s/g,'')===time))
+ return matches.length===1?matches[0].i:-1
+}
 function check(data,old,hi){
  const src=JSON.stringify(data)
  const nums=new Set(numbers(src))
@@ -96,16 +107,16 @@ export function engine(generate:any=async()=>undefined,diagnostics=false){
   const end=(rationale)=>({action:'end',rationale})
   if(typeof message!=='string'||!message.trim()||!id||!mid||s.mid!==mid||s.cid!==cid||s.closed||blocked.has(mid)||blocked.has(mid+'|'+cid))return end('Thread unavailable')
   chats.set(id,s)
-  const msg=norm(message),repeat=s.turns.includes(msg)
+  const msg=norm(message).replaceAll('’',"'"),repeat=s.turns.includes(msg)
   s.turns.push(msg)
-  if(/^(no(?: thanks| thank you)?|nope|nah|nahi|nahi chahiye|नहीं|thanks|thank you|done)[.! ,]*$|\b(not interested|no need|don't need|already done|already renewed)\b/.test(msg)&&!/\b(stop|unsubscribe)\b/.test(msg)){
-   s.closed=true;return end('Respect the decision on this thread')
-  }
-  if(/\b(stop|unsubscribe|spam|do not contact|don't contact|remove me|fuck|idiot|shut up|abuse|chutiya|band karo|mat bhejo)\b|बंद करो/i.test(msg)){
+  if(/\b(stop|unsubscribe|spam|(?:do not|don't|never) (?:contact|message|text|ping|call|send)|remove me|fuck|idiot|shut up|abuse|chutiya|band karo|mat bhejo)\b|बंद करो/i.test(msg)){
    blocked.add(cid?mid+'|'+cid:mid);s.closed=true;return end('Respect opt-out')
   }
+  if(/^(no(?:[, ]+(?:thanks|thank you))?|nope|nah|nahi|nahi chahiye|नहीं|thanks|thank you|done)[.! ,]*$|\b(not interested|no need|don't need|already done|already renewed)\b/.test(msg)){
+   s.closed=true;return end('Respect the decision on this thread')
+  }
   const recipient=mid+"|"+cid
-  if(/\b(not now|busy right now|later please|call me later|remind me tomorrow|abhi nahi)\b/.test(msg)){
+  if(/\b(not now|busy right now|try later|try again later|later please|call me later|remind me tomorrow|abhi nahi)\b/.test(msg)){
    return {action:'wait',wait_seconds:msg.includes('tomorrow')?86400:14400,rationale:'Respect requested pause'}
   }
   if(repeat||/thank(s| you) for (contacting|reaching|messaging)|team will|automated|auto.reply|shukriya.*team|धन्यवाद.*टीम|we will get back/.test(msg)){
@@ -129,11 +140,24 @@ export function engine(generate:any=async()=>undefined,diagnostics=false){
    history:s.bodies.slice(-3),previous:s.turns.slice(-4,-1),message,language:hi?'Hinglish':'English'}
   const verify=check({...data,message:undefined,previous:undefined},s.bodies,hi)
   const valid=(body:string)=>verify(body,true)||(/\b(booking confirmed|confirmed your|you.re booked|reserved for you|I.ve (?:posted|updated|sent))\b/i.test(body)?'Do not claim execution':'')
-  const choice=options.findIndex((x,index)=>msg===String(index+1)||msg===norm(x.label)||msg===['first','second'][index])
+  const choice=slotChoice(options,msg)
+  const invalidNumber=options.length&&choice<0&&/^\d+$/.test(msg)
+  const request=/\b(?:what'?s next|what is next|(?:can|could|would) you (?:please )?(?:draft|send|share|prepare|write))\b/.test(msg)&&!/\b(price|cost|how much|why|but)\b/.test(msg)
+  const fee=!cid&&t.kind==='renewal_due'&&p.renewal_amount!=null&&/\b(price|cost|fee|amount|how much|kitna|kitne)\b/.test(msg)
+  const metrics=['views','calls','leads','directions'].filter(key=>!cid&&/\b(what|how|number|count|total|show|tell|kitne|many)\b|\?$/.test(msg)&&Number.isFinite(perf[key])&&msg.split(/[^a-z]+/).includes(key))
   const commitment=/^(yes|ok(?:ay)?|go ahead|send it|sure|haan|please (send|draft|share)|do it|sounds good|interested)\b|^(हाँ|करो)|let.?s do it|mujhe jud|what.?s next|bhejo/.test(msg)&&!/(\?|\b(how much|what is|why|cost|price|but)\b)/.test(msg)
   let body,reason
   s.intent='redirect'
-  if(choice>=0||commitment||/^(pickup|delivery|weekdays?|weekends?)[.!]?$/.test(msg)){
+  if(fee||metrics.length){
+   const facts:string[]=[]
+   if(fee)facts.push(hi?'Renewal fee ₹'+p.renewal_amount+' hai.':'The fee is ₹'+p.renewal_amount+'.')
+   if(metrics.length){
+    const counts=metrics.map(k=>perf[k]+' '+k).join(' and ')
+    facts.push(hi?(perf.window_days?'Pichhle '+perf.window_days+' din mein ':'')+counts+' hain.':(perf.window_days?'In the last '+perf.window_days+' days, your listing had ':'Your listing recorded ')+counts+'.')
+   }
+   body=facts.join(' ')
+   reason='Answer from the current merchant context'
+  }else if(choice>=0||invalidNumber||request||commitment||/^(pickup|delivery|weekdays?|weekends?)[.!]?$/.test(msg)){
    s.intent='action'
    const audit='Open the Google Business Profile for '+shop+', select Get verified and follow the method shown.'+(p.verification_path?' Check for '+String(p.verification_path).replaceAll('_',' ')+'.':'')
    const followups={
@@ -158,12 +182,13 @@ export function engine(generate:any=async()=>undefined,diagnostics=false){
    const guidance=['perf_dip','gbp_unverified','renewal_due','category_seasonal','supply_alert'].includes(t.kind)||d
    body=(hi?'Yeh dekhein — ':'')+(guidance?draft:'Draft — '+draft+' Review before sharing.')
    if(cid){
-    const selected=options[choice>=0?choice:0]
+    const selected=choice>=0?options[choice]:options.length===1?options[0]:undefined
     const current=list(p.available_slots||p.next_session_options)
-    const available=selected&&Date.parse(selected.iso)>(Date.parse(r.received_at)||s.now)&&current.some(x=>x.iso===selected.iso)
-    if(t.kind==='chronic_refill_due')body=hi?'Pickup se pehle pharmacy se stock confirm kar lein.':'Please confirm stock with the pharmacy before coming for pickup.'
-    else if(selected&&!available)body=hi?'Woh time ab confirm nahi kar sakte. Dusra din bhejein.':'That time needs to be rechecked. Please share another day that suits you.'
-    else if(choice<0&&options.length>1)body=(hi?'Kaunsa time pasand hai — ':'Which time do you prefer — ')+options.map(x=>x.label).join(hi?' ya ':' or ')+'?'
+    const availableOptions=options.filter(x=>Date.parse(x.iso)>(Date.parse(r.received_at)||s.now)&&current.some(y=>x.iso===y.iso))
+    const available=availableOptions.includes(selected)
+    if(t.kind==='chronic_refill_due')body=hi?'Pickup se pehle pharmacy se stock confirm karein.':'Please confirm stock with the pharmacy before coming for pickup.'
+    else if((selected&&!available)||(options.length&&!availableOptions.length))body=hi?'Woh time abhi confirm nahi hai. Dusra din bhejein.':'That time needs to be rechecked. Please share another day that suits you.'
+    else if(invalidNumber||choice<0&&options.length>1)body=(hi?'Kaunsa time pasand hai — ':'Which option do you prefer — ')+availableOptions.map(x=>x.label).join(hi?' ya ':' or ')+'?'
     else body=(selected?(hi?'Aapka preferred time: ':'Preferred time: ')+selected.label+'. ':'')+(hi?'Booking abhi confirm nahi hai.':selected?'Please wait for booking confirmation.':'Please share a preferred day so we can check availability.')
    }
    if(t.kind==='dormant_with_vera'&&!cid)body=(hi?'Yeh try karein — ':'')+draft
